@@ -1,12 +1,11 @@
 """Tests voor de Onntrack API-client (zonder Home Assistant, met nep-sessie).
 
 Draaien met:  pytest tests/  -of-  python3 tests/test_api.py
-Vereist: aiohttp (voor de imports in api.py).
+Vereist: aiohttp en cryptography (voor de imports in api.py).
 """
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import importlib.util
 import sys
 import types
@@ -59,13 +58,38 @@ def _login_ok(token="een-heel-lang-token-van-de-api"):
     return FakeResponse({"code": 10000, "data": {"token": token}})
 
 
-def test_login_success_and_md5_password():
+def test_login_success_and_aes_password():
     session = FakeSession([_login_ok()])
     client = api.OnntrackApi(session, "gebruiker", "geheim")
     asyncio.run(client.login())
     sent = session.calls[0]["json"]
-    assert sent["password"] == hashlib.md5(b"geheim").hexdigest()
+    # Zelfde waarde als de inlogpagina van Onntrack (CryptoJS AES-128-ECB, PKCS7, hex)
+    assert sent["password"] == "4ebf0ec3fb8fd48a9124f51459d07579"
     assert sent["account"] == "gebruiker"
+
+
+def test_encrypt_password_matches_onntrack_web_login():
+    # Referentiewaarden berekend met CryptoJS zoals platform.onntrack.nl dat doet
+    assert api.encrypt_password("geheim12") == "5128d3fe0c4bd9bbd09144e59f5c915e"
+    # Spaties tellen mee; een wachtwoord van precies 16 tekens krijgt een extra blok
+    assert api.encrypt_password("Wachtwoord met spatie ") == (
+        "b86654bbf1eb08740a2c815418926c794c2f87ba5cebe1ef02232a2d6ab0615a"
+    )
+    assert len(api.encrypt_password("a" * 16)) == 64
+
+
+def test_login_captcha_is_not_an_auth_error():
+    session = FakeSession(
+        [FakeResponse({"code": 20227, "msg": "cust.validCodeError"})]
+    )
+    client = api.OnntrackApi(session, "u", "p")
+    try:
+        asyncio.run(client.login())
+        raise AssertionError("verwachtte OnntrackCaptchaError")
+    except api.OnntrackAuthError:
+        raise AssertionError("captcha mag geen auth-fout zijn (geen herauthenticatie)")
+    except api.OnntrackCaptchaError:
+        pass
 
 
 def test_login_token_as_plain_string():

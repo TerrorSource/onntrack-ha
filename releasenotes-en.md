@@ -1,5 +1,17 @@
 # Release notes
 
+## v1.0.9
+
+### Fix
+- **Login works again** (issue #2): since 1 December 2026 Onntrack rejects the MD5 hash of the password with code 20001 (`TS.Common.AccountPasswordInvalid`). The integration now encrypts the password the way the platform.onntrack.nl login page does: AES-128-ECB with PKCS7 padding, hex-encoded.
+- **A captcha is no longer treated as a wrong password**: after too many failed attempts Onntrack asks for a captcha (code 20227). This now shows a temporary "unable to update" instead of a re-authentication request. Log in once at platform.onntrack.nl and wait a bit.
+
+### Note
+- Nothing to reconfigure: the stored password is encrypted the new way when logging in. If the integration shows "Authentication expired", it recovers after the update and a restart (or via Reconfigure with the same password).
+- Uses the Python library `cryptography`, which ships with Home Assistant.
+
+---
+
 ## v1.0.8
 
 ### New

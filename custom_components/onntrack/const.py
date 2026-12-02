@@ -19,8 +19,14 @@ VEHICLE_ICONS = {
     "other": "mdi:map-marker",
 }
 
+# De inlogpagina van Onntrack versleutelt het wachtwoord met AES-128-ECB (PKCS7)
+# met deze vaste sleutel uit hun eigen webcode (VUE_APP_AES_KEY) en stuurt de
+# hex-waarde mee. Geen geheim: het is gewoon hoe hun loginformulier werkt.
+LOGIN_AES_KEY = b"p.*d]*gQ3pp5=y5#"
+
 # Foutcodes
 CODE_SUCCESS = 10000
 CODE_ALT_SUCCESS = 0
 CODE_TOKEN_MISSING = 10005
 CODE_TOKEN_INVALID = 10006
+CODE_CAPTCHA_REQUIRED = 20227

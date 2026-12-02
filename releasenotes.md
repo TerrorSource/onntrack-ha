@@ -1,5 +1,17 @@
 # Release notes
 
+## v1.0.9
+
+### Fix
+- **Inloggen werkt weer** (issue #2): sinds 1 december 2026 weigert Onntrack de MD5-hash van het wachtwoord met code 20001 (`TS.Common.AccountPasswordInvalid`). De integratie versleutelt het wachtwoord nu zoals de inlogpagina van platform.onntrack.nl zelf: AES-128-ECB met PKCS7-padding, als hex.
+- **Captcha is geen wachtwoordfout meer**: na te veel mislukte pogingen vraagt Onntrack een captcha (code 20227). Dat leidt nu tot een tijdelijke "kan niet bijwerken"-melding in plaats van een herauthenticatie-verzoek. Log in dat geval eenmalig in op platform.onntrack.nl en wacht even.
+
+### Let op
+- Je hoeft niets opnieuw in te stellen: het opgeslagen wachtwoord wordt bij het inloggen op de nieuwe manier versleuteld. Staat de integratie op "Authenticatie verlopen", dan herstelt die na de update en een herstart vanzelf (of via Opnieuw configureren met hetzelfde wachtwoord).
+- Gebruikt de Python-bibliotheek `cryptography`, die standaard in Home Assistant zit.
+
+---
+
 ## v1.0.8
 
 ### Nieuw

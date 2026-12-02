@@ -2,18 +2,21 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 
 import aiohttp
+from cryptography.hazmat.primitives import padding
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from .const import (
     API_LOGIN,
     API_MONITOR,
     CODE_ALT_SUCCESS,
+    CODE_CAPTCHA_REQUIRED,
     CODE_SUCCESS,
     CODE_TOKEN_INVALID,
     CODE_TOKEN_MISSING,
+    LOGIN_AES_KEY,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -29,6 +32,27 @@ class OnntrackAuthError(OnntrackError):
     """Authenticatie geweigerd door de Onntrack API."""
 
 
+class OnntrackCaptchaError(OnntrackError):
+    """Onntrack vraagt een captcha (na te veel mislukte inlogpogingen).
+
+    Geen authenticatiefout: het wachtwoord kan prima kloppen. De coordinator
+    behandelt dit als tijdelijke fout, zodat HA niet om een nieuw wachtwoord vraagt.
+    """
+
+
+def encrypt_password(password: str) -> str:
+    """Versleutel het wachtwoord zoals de inlogpagina van Onntrack dat doet.
+
+    AES-128-ECB met PKCS7-padding en de vaste sleutel uit hun webcode,
+    als hex (kleine letters). Vervangt de MD5-hash: sinds 1 december 2026
+    weigert Onntrack die met code 20001 (TS.Common.AccountPasswordInvalid).
+    """
+    padder = padding.PKCS7(algorithms.AES.block_size).padder()
+    data = padder.update(password.encode("utf-8")) + padder.finalize()
+    encryptor = Cipher(algorithms.AES(LOGIN_AES_KEY), modes.ECB()).encryptor()
+    return (encryptor.update(data) + encryptor.finalize()).hex()
+
+
 class OnntrackApi:
     """Dunne client rond de Onntrack HTTP API."""
 
@@ -38,7 +62,7 @@ class OnntrackApi:
         """Initialiseer de client met een gedeelde aiohttp-sessie."""
         self._session = session
         self._username = username
-        self._password_md5 = hashlib.md5(password.encode()).hexdigest()
+        self._password_encrypted = encrypt_password(password)
         self._token: str | None = None
 
     async def _post(self, url: str, body: dict, authorized: bool = True) -> dict:
@@ -68,7 +92,7 @@ class OnntrackApi:
             API_LOGIN,
             {
                 "account": self._username,
-                "password": self._password_md5,
+                "password": self._password_encrypted,
                 "language": "en",
                 "validCode": "",
                 "nodeId": "",
@@ -76,6 +100,11 @@ class OnntrackApi:
             authorized=False,
         )
         code = data.get("code")
+        if code == CODE_CAPTCHA_REQUIRED:
+            raise OnntrackCaptchaError(
+                "Onntrack vraagt een captcha na te veel mislukte inlogpogingen; "
+                "log eenmalig in op platform.onntrack.nl en wacht even"
+            )
         if code not in (CODE_SUCCESS, CODE_ALT_SUCCESS):
             raise OnntrackAuthError(
                 f"Inloggen mislukt (code {code}): {data.get('msg')}"
