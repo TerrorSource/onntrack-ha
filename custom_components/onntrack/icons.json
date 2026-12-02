@@ -7,6 +7,13 @@
           "on": "mdi:engine",
           "off": "mdi:engine-off"
         }
+      },
+      "online": {
+        "default": "mdi:access-point-network",
+        "state": {
+          "on": "mdi:access-point-network",
+          "off": "mdi:access-point-network-off"
+        }
       }
     },
     "button": {

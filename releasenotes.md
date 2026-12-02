@@ -1,5 +1,23 @@
 # Release notes
 
+## v1.0.10
+
+### Nieuw
+- **Tracker kiezen uit een lijst**: na het inloggen haalt de integratie je trackers op van het Onntrack-account; IMEI overtypen is niet meer nodig. Al toegevoegde trackers worden niet getoond. Lukt het ophalen niet, dan vraagt de integratie zoals vroeger om het IMEI.
+- **Adaptief update-interval**: elke 30 s tijdens een rit (status onderweg of ontsteking aan), elke 10 min bij stilstand of offline. Vloeiendere kaart tijdens het rijden, minder API-verkeer daarbuiten.
+- **"Online"-sensor** (binary sensor, connectivity): toont of de tracker verbonden is met het Onntrack platform. Handig voor een melding als de tracker lang offline is.
+- **Nauwkeurigheid op de kaart**: posities via zendmasten (LBS) of wifi krijgen een grotere nauwkeurigheidscirkel, zodat Home Assistant geen valse zone-wissels (thuis/weg) doet.
+
+### Verbeterd
+- **Captcha/te veel pogingen apart afgehandeld**: blokkeert Onntrack tijdelijk het inloggen (code 20227/20229), dan meldt de integratie dat nu duidelijk en probeert het na 15 minuten opnieuw — in plaats van ten onrechte "verkeerd wachtwoord" en een herauthenticatieverzoek.
+- Geen onnodige state-updates meer als de data niet veranderd is (kleinere recorder-database).
+- Tests voor config flow, herauthenticatie, opties en setup (pytest-homeassistant-custom-component) draaien mee in CI.
+
+### Let op
+- De optie **Update-interval** is vervallen; het interval regelt zich nu zelf.
+
+---
+
 ## v1.0.9
 
 ### Fix

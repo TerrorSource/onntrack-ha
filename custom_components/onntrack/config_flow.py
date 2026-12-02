@@ -1,40 +1,46 @@
 """Config flow voor Onntrack integratie."""
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntry, ConfigFlowResult
-from homeassistant.const import CONF_PASSWORD, CONF_SCAN_INTERVAL, CONF_USERNAME
+from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
-    NumberSelector,
-    NumberSelectorConfig,
-    NumberSelectorMode,
+    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
 )
 
-from .api import OnntrackApi, OnntrackAuthError, OnntrackError
+from .api import (
+    OnntrackApi,
+    OnntrackAuthError,
+    OnntrackError,
+    OnntrackRateLimitError,
+)
 from .const import (
     CONF_IMEI,
     CONF_VEHICLE_TYPE,
-    DEFAULT_SCAN_INTERVAL,
     DEFAULT_VEHICLE_TYPE,
     DOMAIN,
     VEHICLE_TYPES,
 )
 
+_LOGGER = logging.getLogger(__name__)
+
 STEP_USER_DATA_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_USERNAME): str,
         vol.Required(CONF_PASSWORD): str,
-        vol.Required(CONF_IMEI): str,
     }
 )
+
+STEP_IMEI_DATA_SCHEMA = vol.Schema({vol.Required(CONF_IMEI): str})
 
 STEP_REAUTH_DATA_SCHEMA = vol.Schema({vol.Required(CONF_PASSWORD): str})
 
@@ -44,6 +50,12 @@ class OnntrackConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    def __init__(self) -> None:
+        """Bewaar inloggegevens en apparaten tussen de stappen."""
+        self._username = ""
+        self._password = ""
+        self._devices: dict[str, str] = {}  # imei -> naam
+
     @staticmethod
     @callback
     def async_get_options_flow(
@@ -52,51 +64,111 @@ class OnntrackConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Geef de options flow terug."""
         return OnntrackOptionsFlow()
 
-    async def _async_validate_login(self, username: str, password: str) -> str | None:
-        """Probeer in te loggen; geeft een error-key terug of None bij succes."""
+    async def _async_login(
+        self, username: str, password: str
+    ) -> tuple[OnntrackApi | None, str | None]:
+        """Probeer in te loggen; geeft (api, None) of (None, error-key)."""
         api = OnntrackApi(async_get_clientsession(self.hass), username, password)
         try:
             await api.login()
         except OnntrackAuthError:
-            return "invalid_auth"
+            return None, "invalid_auth"
+        except OnntrackRateLimitError:
+            return None, "rate_limited"
         except OnntrackError:
-            return "cannot_connect"
+            return None, "cannot_connect"
         except Exception:  # noqa: BLE001
-            return "cannot_connect"
-        return None
+            return None, "cannot_connect"
+        return api, None
+
+    async def _async_validate_login(self, username: str, password: str) -> str | None:
+        """Probeer in te loggen; geeft een error-key terug of None bij succes."""
+        return (await self._async_login(username, password))[1]
+
+    def _create_entry(self, imei: str) -> ConfigFlowResult:
+        """Maak de config entry voor één tracker."""
+        return self.async_create_entry(
+            title=self._devices.get(imei, f"Onntrack {imei[-5:]}"),
+            data={
+                CONF_USERNAME: self._username,
+                CONF_PASSWORD: self._password,
+                CONF_IMEI: imei,
+            },
+        )
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Verwerk de eerste stap."""
+        """Stap 1: inloggen; daarna tracker kiezen of IMEI invullen."""
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            username = user_input[CONF_USERNAME].strip()
-            password = user_input[CONF_PASSWORD]
-            imei = user_input[CONF_IMEI].strip()
-
-            await self.async_set_unique_id(imei)
-            self._abort_if_unique_id_configured()
-
-            error = await self._async_validate_login(username, password)
+            self._username = user_input[CONF_USERNAME].strip()
+            self._password = user_input[CONF_PASSWORD]
+            api, error = await self._async_login(self._username, self._password)
             if error:
                 errors["base"] = error
             else:
-                return self.async_create_entry(
-                    title=f"Onntrack {imei[-5:]}",
-                    data={
-                        CONF_USERNAME: username,
-                        CONF_PASSWORD: password,
-                        CONF_IMEI: imei,
-                    },
-                )
+                try:
+                    devices = await api.get_devices()
+                except Exception:  # noqa: BLE001
+                    # Ander accounttype of API-wijziging: val terug op invoerveld
+                    _LOGGER.debug("Apparatenlijst ophalen mislukt", exc_info=True)
+                    return await self.async_step_imei()
+                configured = self._async_current_ids(include_ignore=False)
+                self._devices = {
+                    d["imei"]: d["name"]
+                    for d in devices
+                    if d["imei"] not in configured
+                }
+                if self._devices:
+                    return await self.async_step_device()
+                if devices:
+                    return self.async_abort(reason="already_configured")
+                return await self.async_step_imei()
 
         return self.async_show_form(
             step_id="user",
             data_schema=STEP_USER_DATA_SCHEMA,
             errors=errors,
         )
+
+    async def async_step_device(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Stap 2: kies een tracker uit het account."""
+        if user_input is not None:
+            imei = user_input[CONF_IMEI]
+            await self.async_set_unique_id(imei)
+            self._abort_if_unique_id_configured()
+            return self._create_entry(imei)
+
+        options = [
+            SelectOptionDict(value=imei, label=f"{name} (…{imei[-5:]})")
+            for imei, name in self._devices.items()
+        ]
+        return self.async_show_form(
+            step_id="device",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_IMEI): SelectSelector(
+                        SelectSelectorConfig(options=options)
+                    )
+                }
+            ),
+        )
+
+    async def async_step_imei(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Terugval: IMEI handmatig invullen."""
+        if user_input is not None:
+            imei = user_input[CONF_IMEI].strip()
+            await self.async_set_unique_id(imei)
+            self._abort_if_unique_id_configured()
+            return self._create_entry(imei)
+
+        return self.async_show_form(step_id="imei", data_schema=STEP_IMEI_DATA_SCHEMA)
 
     async def async_step_reauth(
         self, entry_data: dict[str, Any]
@@ -144,18 +216,6 @@ class OnntrackOptionsFlow(config_entries.OptionsFlow):
         options = self.config_entry.options
         schema = vol.Schema(
             {
-                vol.Required(
-                    CONF_SCAN_INTERVAL,
-                    default=options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
-                ): NumberSelector(
-                    NumberSelectorConfig(
-                        min=30,
-                        max=600,
-                        step=10,
-                        unit_of_measurement="s",
-                        mode=NumberSelectorMode.BOX,
-                    )
-                ),
                 vol.Required(
                     CONF_VEHICLE_TYPE,
                     default=options.get(CONF_VEHICLE_TYPE, DEFAULT_VEHICLE_TYPE),

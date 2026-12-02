@@ -3,7 +3,7 @@
 [![HACS Badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
 [![Validate](https://github.com/TerrorSource/onntrack-ha/actions/workflows/validate.yml/badge.svg)](https://github.com/TerrorSource/onntrack-ha/actions/workflows/validate.yml)
 
-Integreer je Onntrack GPS-tracker in Home Assistant. Live locatie op de kaart, adres, snelheid, ontsteking, kilometerstanden en meer — met automatisch tokenbeheer en instelbaar update-interval.
+Integreer je Onntrack GPS-tracker in Home Assistant. Live locatie op de kaart, adres, snelheid, ontsteking, kilometerstanden en meer — met automatisch tokenbeheer en adaptief update-interval.
 
 ## Installatie via HACS
 
@@ -14,10 +14,8 @@ Integreer je Onntrack GPS-tracker in Home Assistant. Live locatie op de kaart, a
 4. Zoek naar "Onntrack" en installeer
 5. Herstart Home Assistant
 6. Ga naar **Instellingen** → **Apparaten & Diensten** → **Integratie toevoegen**
-7. Zoek op "Onntrack" en vul in:
-   - E-mailadres (Onntrack account)
-   - Wachtwoord
-   - IMEI nummer (te vinden op [platform.onntrack.nl](https://platform.onntrack.nl))
+7. Zoek op "Onntrack" en vul je e-mailadres en wachtwoord in (dezelfde als op [platform.onntrack.nl](https://platform.onntrack.nl))
+8. Kies je tracker uit de lijst. Heb je meerdere trackers, voeg de integratie dan per tracker opnieuw toe. Lukt het ophalen van de lijst niet, dan vraagt de integratie om het IMEI-nummer (te vinden op het platform onder je apparaat).
 
 Vereist Home Assistant 2026.3 of nieuwer.
 
@@ -27,8 +25,9 @@ Na installatie kun je via **Instellingen → Apparaten & Diensten → Onntrack �
 
 | Optie | Standaard | Beschrijving |
 |---|---|---|
-| Update-interval | 60 s | Hoe vaak de Onntrack cloud wordt bevraagd (30-600 s) |
 | Voertuigtype | Overig | Bepaalt het icoon op de kaart: auto, bestelbus, vrachtwagen, motor, scooter |
+
+Het update-interval past zich automatisch aan: elke **30 s** tijdens een rit (status onderweg of ontsteking aan), elke **10 min** bij stilstand of offline. Met de knop **Ververs nu** haal je altijd direct verse data op.
 
 ## Entiteiten
 
@@ -39,6 +38,7 @@ Na installatie kun je via **Instellingen → Apparaten & Diensten → Onntrack �
 | **Status** | Geparkeerd / Onderweg / Offline |
 | **Snelheid** | Snelheid in km/h |
 | **Ontsteking** (binary sensor) | Contact aan/uit (ACC) |
+| **Online** (binary sensor) | Tracker verbonden met het Onntrack platform |
 | **Kilometers vandaag** | Afstand gereden vandaag |
 | **Totale kilometerstand** | Odometer |
 | **Laatste online** | Tijdstip laatste contact met de tracker |

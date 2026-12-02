@@ -96,6 +96,17 @@ def test_login_wrong_credentials_raises_auth_error():
         pass
 
 
+def test_login_captcha_and_rate_limit_are_not_auth_errors():
+    for code in (20227, 20229):
+        session = FakeSession([FakeResponse({"code": code, "msg": "blokkade"})])
+        client = api.OnntrackApi(session, "u", "p")
+        try:
+            asyncio.run(client.login())
+            raise AssertionError("verwachtte OnntrackRateLimitError")
+        except api.OnntrackRateLimitError:
+            pass
+
+
 def test_login_without_token_raises():
     session = FakeSession([FakeResponse({"code": 10000, "data": {}})])
     client = api.OnntrackApi(session, "u", "p")
@@ -103,6 +114,47 @@ def test_login_without_token_raises():
         asyncio.run(client.login())
         raise AssertionError("verwachtte OnntrackAuthError")
     except api.OnntrackAuthError:
+        pass
+
+
+def _fake_jwt(account_id="14374552"):
+    import base64
+    import json
+
+    claims = base64.urlsafe_b64encode(
+        json.dumps({"accountId": account_id}).encode()
+    ).decode().rstrip("=")
+    return f"eyJhbGciOiJIUzI1NiJ9.{claims}.handtekening"
+
+
+def test_get_devices_follows_website_chain():
+    session = FakeSession([
+        _login_ok(_fake_jwt()),
+        FakeResponse({"code": 0, "data": {"groupStatisMap": {"org-a": {}, "org-b": {}}}}),
+        FakeResponse({"code": 0, "data": [
+            {"imei": "862476055882798", "deviceName": "Onntrack 400 inbouw-82798"},
+        ]}),
+        FakeResponse({"code": 0, "data": [{"imei": "111", "deviceName": None}, {}]}),
+    ])
+    client = api.OnntrackApi(session, "u", "p")
+    devices = asyncio.run(client.get_devices())
+    assert devices == [
+        {"imei": "862476055882798", "name": "Onntrack 400 inbouw-82798"},
+        {"imei": "111", "name": "111"},
+    ]
+    stats_body = session.calls[1]["json"]
+    assert stats_body["userId"] == 14374552 and stats_body["userType"] == 3
+    assert session.calls[2]["json"]["orgId"] == "org-a"
+    assert session.calls[3]["json"]["orgId"] == "org-b"
+
+
+def test_get_devices_bad_token_raises_onntrack_error():
+    session = FakeSession([_login_ok("geen-jwt-maar-wel-lang-genoeg-token")])
+    client = api.OnntrackApi(session, "u", "p")
+    try:
+        asyncio.run(client.get_devices())
+        raise AssertionError("verwachtte OnntrackError")
+    except api.OnntrackError:
         pass
 
 

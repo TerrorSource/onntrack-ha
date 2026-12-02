@@ -5,7 +5,7 @@ import logging
 from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_PASSWORD, CONF_SCAN_INTERVAL, CONF_USERNAME
+from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -13,9 +13,15 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import OnntrackApi, OnntrackAuthError, OnntrackError
-from .const import CONF_IMEI, DEFAULT_SCAN_INTERVAL, DOMAIN
-from .parser import OnntrackData, merge_data, parse_monitor_data
+from .api import OnntrackApi, OnntrackAuthError, OnntrackError, OnntrackRateLimitError
+from .const import (
+    CONF_IMEI,
+    DOMAIN,
+    MOVING_SCAN_INTERVAL,
+    PARKED_SCAN_INTERVAL,
+    RATE_LIMIT_RETRY,
+)
+from .parser import OnntrackData, is_moving, merge_data, parse_monitor_data
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -25,12 +31,13 @@ class OnntrackCoordinator(DataUpdateCoordinator[OnntrackData]):
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         """Initialiseer de coördinator vanuit een config entry."""
-        scan_interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
         super().__init__(
             hass,
             _LOGGER,
             name=DOMAIN,
-            update_interval=timedelta(seconds=scan_interval),
+            update_interval=timedelta(seconds=PARKED_SCAN_INTERVAL),
+            # Geen state-writes als de data niet veranderd is (dataclass __eq__)
+            always_update=False,
         )
         self.imei: str = entry.data[CONF_IMEI]
         self.api = OnntrackApi(
@@ -60,11 +67,17 @@ class OnntrackCoordinator(DataUpdateCoordinator[OnntrackData]):
             sections = await self.api.get_monitor_info(self.imei)
         except OnntrackAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
+        except OnntrackRateLimitError as err:
+            # Wachtwoord klopt mogelijk wel; niet om reauth vragen, wel even wachten
+            raise UpdateFailed(str(err), retry_after=RATE_LIMIT_RETRY) from err
         except OnntrackError as err:
             raise UpdateFailed(str(err)) from err
 
         result = merge_data(
             self.data, parse_monitor_data(sections, dt_util.DEFAULT_TIME_ZONE)
+        )
+        self.update_interval = timedelta(
+            seconds=MOVING_SCAN_INTERVAL if is_moving(result) else PARKED_SCAN_INTERVAL
         )
 
         if _LOGGER.isEnabledFor(logging.DEBUG):

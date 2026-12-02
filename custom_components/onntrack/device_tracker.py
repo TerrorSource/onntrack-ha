@@ -9,6 +9,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import OnntrackConfigEntry
 from .const import CONF_VEHICLE_TYPE, DEFAULT_VEHICLE_TYPE, VEHICLE_ICONS
 from .coordinator import OnntrackCoordinator
+from .parser import location_accuracy
 
 
 async def async_setup_entry(
@@ -49,6 +50,13 @@ class OnntrackDeviceTracker(CoordinatorEntity[OnntrackCoordinator], TrackerEntit
         if self.coordinator.data is None:
             return None
         return self.coordinator.data.longitude
+
+    @property
+    def location_accuracy(self) -> float:
+        """Grove positie via zendmast/wifi niet als exact behandelen (zones)."""
+        if self.coordinator.data is None:
+            return 0.0
+        return location_accuracy(self.coordinator.data)
 
     @property
     def source_type(self) -> SourceType:

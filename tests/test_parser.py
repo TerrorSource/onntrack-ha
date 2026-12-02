@@ -161,6 +161,30 @@ def test_merge_without_old_data():
     assert parser.merge_data(None, nieuw) is nieuw
 
 
+def test_is_moving():
+    D = parser.OnntrackData
+    assert parser.is_moving(D(status="MOVE"))
+    assert parser.is_moving(D(status="STATIC", acc=True))  # stoplicht
+    assert not parser.is_moving(D(status="STATIC", acc=False))
+    assert not parser.is_moving(D(status="OFFLINE"))
+    assert not parser.is_moving(D())
+
+
+def test_is_online():
+    D = parser.OnntrackData
+    assert parser.is_online(D(status="STATIC")) is True
+    assert parser.is_online(D(status="OFFLINE")) is False
+    assert parser.is_online(D()) is None
+
+
+def test_location_accuracy():
+    D = parser.OnntrackData
+    assert parser.location_accuracy(D(positioning_type="GPS")) == 0.0
+    assert parser.location_accuracy(D(positioning_type="LBS")) == 1500.0
+    assert parser.location_accuracy(D(positioning_type="WIFI")) == 150.0
+    assert parser.location_accuracy(D()) == 0.0
+
+
 if __name__ == "__main__":
     fouten = 0
     for naam, fn in sorted(globals().items()):

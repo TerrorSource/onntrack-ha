@@ -152,6 +152,31 @@ def _set_latlng(result: OnntrackData, raw: Any) -> None:
     result.longitude = lon
 
 
+def is_moving(data: OnntrackData) -> bool:
+    """Rit bezig: status 'move' of ontsteking aan (ook bij stoplicht)."""
+    return str(data.status).lower() == "move" or data.acc is True
+
+
+def is_online(data: OnntrackData) -> bool | None:
+    """Tracker verbonden met het platform; None als de status onbekend is."""
+    if data.status is None:
+        return None
+    return str(data.status).lower() != "offline"
+
+
+# Geschatte nauwkeurigheid (m) per positiebron; GPS = 0 (exact volgens HA)
+_ACCURACY_BY_SOURCE = {"lbs": 1500.0, "cell": 1500.0, "wifi": 150.0}
+
+
+def location_accuracy(data: OnntrackData) -> float:
+    """Schat de nauwkeurigheid uit het positioneringstype (GPS/LBS/WIFI)."""
+    source = str(data.positioning_type or "").lower()
+    for marker, meters in _ACCURACY_BY_SOURCE.items():
+        if marker in source:
+            return meters
+    return 0.0
+
+
 def merge_data(old: OnntrackData | None, new: OnntrackData) -> OnntrackData:
     """Vul velden die deze poll ontbreken aan met de laatst bekende waarde.
 

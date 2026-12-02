@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import logging
 import re
 
@@ -10,9 +12,14 @@ from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from .const import (
+    API_DEVICE_LIST,
     API_LOGIN,
     API_MONITOR,
+    API_STATISTICS,
+    USER_TYPE_END_USER,
     CODE_ALT_SUCCESS,
+    CODE_CAPTCHA_REQUIRED,
+    CODE_RATE_LIMITED,
     CODE_SUCCESS,
     CODE_TOKEN_INVALID,
     CODE_TOKEN_MISSING,
@@ -43,6 +50,10 @@ class OnntrackError(Exception):
 
 class OnntrackAuthError(OnntrackError):
     """Authenticatie geweigerd door de Onntrack API."""
+
+
+class OnntrackRateLimitError(OnntrackError):
+    """Platform blokkeert tijdelijk (captcha vereist of te veel pogingen)."""
 
 
 class OnntrackApi:
@@ -95,6 +106,10 @@ class OnntrackApi:
             authorized=False,
         )
         code = data.get("code")
+        if code in (CODE_CAPTCHA_REQUIRED, CODE_RATE_LIMITED):
+            raise OnntrackRateLimitError(
+                f"Onntrack blokkeert inloggen tijdelijk (code {code}): {data.get('msg')}"
+            )
         if code not in (CODE_SUCCESS, CODE_ALT_SUCCESS):
             raise OnntrackAuthError(
                 f"Inloggen mislukt (code {code}): {data.get('msg')}"
@@ -114,6 +129,62 @@ class OnntrackApi:
             raise OnntrackAuthError("Geen token ontvangen na inloggen")
         self._token = token
         _LOGGER.debug("Onntrack token vernieuwd")
+
+    def _user_id(self) -> int:
+        """Lees het account-ID uit de JWT-claim 'accountId' van het token."""
+        try:
+            payload = str(self._token).split(".")[1]
+            claims = json.loads(
+                base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
+            )
+            return int(claims["accountId"])
+        except (IndexError, KeyError, TypeError, ValueError) as err:
+            raise OnntrackError("Geen account-ID in het token") from err
+
+    async def get_devices(self) -> list[dict[str, str]]:
+        """Geef alle trackers van het account als [{'imei', 'name'}].
+
+        Keten zoals de website: token -> userId -> groepen (orgId) -> apparaten.
+        """
+        if self._token is None:
+            await self.login()
+        user = {"userId": self._user_id(), "userType": USER_TYPE_END_USER}
+
+        stats = await self._post(
+            API_STATISTICS,
+            {**user, "type": "NORMAL", "keyword": "", "isNewMcType": "0"},
+        )
+        if stats.get("code") not in (CODE_SUCCESS, CODE_ALT_SUCCESS):
+            raise OnntrackError(f"API-fout (code {stats.get('code')}): {stats.get('msg')}")
+        org_ids = list(((stats.get("data") or {}).get("groupStatisMap") or {}))
+
+        devices: list[dict[str, str]] = []
+        for org_id in org_ids:
+            data = await self._post(
+                API_DEVICE_LIST,
+                {
+                    **user,
+                    "orgId": org_id,
+                    "imei": "",
+                    "startRow": "0",
+                    "siftType": "",
+                    "sortType": "",
+                    "sortRule": "",
+                    "isNewMcType": "0",
+                    "videoEntry": "",
+                    "type": "NORMAL",
+                    "searchStatus": "ALL",
+                },
+            )
+            if data.get("code") not in (CODE_SUCCESS, CODE_ALT_SUCCESS):
+                raise OnntrackError(f"API-fout (code {data.get('code')}): {data.get('msg')}")
+            for dev in data.get("data") or []:
+                if isinstance(dev, dict) and dev.get("imei"):
+                    imei = str(dev["imei"])
+                    devices.append(
+                        {"imei": imei, "name": str(dev.get("deviceName") or imei)}
+                    )
+        return devices
 
     async def get_monitor_info(self, imei: str) -> list:
         """Haal monitordata op; logt opnieuw in bij verlopen token."""

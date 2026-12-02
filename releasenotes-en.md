@@ -1,5 +1,23 @@
 # Release notes
 
+## v1.0.10
+
+### New
+- **Pick your tracker from a list**: after logging in, the integration fetches the trackers on your Onntrack account; no more typing the IMEI. Trackers that are already added are hidden. If the list cannot be fetched, the integration asks for the IMEI as before.
+- **Adaptive update interval**: every 30 s during a ride (status moving or ignition on), every 10 min when parked or offline. Smoother map while driving, less API traffic otherwise.
+- **"Online" sensor** (binary sensor, connectivity): shows whether the tracker is connected to the Onntrack platform. Useful for a notification when the tracker has been offline for a long time.
+- **Location accuracy on the map**: positions from cell towers (LBS) or wifi get a larger accuracy circle, so Home Assistant does not make false zone changes (home/away).
+
+### Improved
+- **Captcha/too many attempts handled separately**: when Onntrack temporarily blocks logins (code 20227/20229), the integration now says so clearly and retries after 15 minutes — instead of wrongly reporting "invalid password" and asking to re-authenticate.
+- No more unnecessary state updates when the data has not changed (smaller recorder database).
+- Tests for config flow, re-authentication, options and setup (pytest-homeassistant-custom-component) run in CI.
+
+### Note
+- The **Update interval** option has been removed; the interval now manages itself.
+
+---
+
 ## v1.0.9
 
 ### Fix
