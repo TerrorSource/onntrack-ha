@@ -48,7 +48,12 @@ SENSOR_DESCRIPTIONS: tuple[OnntrackSensorDescription, ...] = (
         device_class=SensorDeviceClass.SPEED,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
-        value_fn=lambda data: data.speed,
+        # API blijft de laatste snelheid geven als het voertuig stilstaat/offline is
+        value_fn=lambda data: (
+            0.0
+            if str(data.status).lower() in ("static", "offline")
+            else data.speed
+        ),
     ),
     OnntrackSensorDescription(
         key="latitude",

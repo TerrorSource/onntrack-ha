@@ -1,5 +1,16 @@
 # Release notes
 
+## v1.0.9
+
+### Fix
+- **Login failed with code 20001 (`AccountPasswordInvalid`) despite a correct password.** Onntrack changed how the password is sent at login: no longer as an MD5 hash, but AES-encrypted. The integration now does exactly the same as the website.
+- **Speed is 0 when parked or offline.** The API keeps reporting the last measured speed after the vehicle stops; the speed sensor now shows 0 when the status is "Parked" or "Offline".
+
+### Action required
+Home Assistant will ask you to re-authenticate. Enter your normal Onntrack password — nothing else is needed.
+
+---
+
 ## v1.0.8
 
 ### New

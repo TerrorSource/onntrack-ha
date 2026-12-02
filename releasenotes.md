@@ -1,5 +1,16 @@
 # Release notes
 
+## v1.0.9
+
+### Fix
+- **Inloggen mislukte met code 20001 (`AccountPasswordInvalid`) ondanks een correct wachtwoord.** Onntrack heeft gewijzigd hoe het wachtwoord bij het inloggen wordt verstuurd: niet meer als MD5-hash, maar AES-versleuteld. De integratie doet nu precies hetzelfde als de website.
+- **Snelheid is 0 bij geparkeerd of offline.** De API blijft na stilstand de laatst gemeten snelheid doorgeven; de snelheidssensor toont nu 0 als de status "Geparkeerd" of "Offline" is.
+
+### Actie nodig
+Home Assistant vraagt om opnieuw aan te melden. Vul je gewone Onntrack-wachtwoord in — meer is niet nodig.
+
+---
+
 ## v1.0.8
 
 ### Nieuw

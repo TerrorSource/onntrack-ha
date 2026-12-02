@@ -1,12 +1,11 @@
 """Tests voor de Onntrack API-client (zonder Home Assistant, met nep-sessie).
 
 Draaien met:  pytest tests/  -of-  python3 tests/test_api.py
-Vereist: aiohttp (voor de imports in api.py).
+Vereist: aiohttp en cryptography (voor de imports in api.py).
 """
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import importlib.util
 import sys
 import types
@@ -59,13 +58,22 @@ def _login_ok(token="een-heel-lang-token-van-de-api"):
     return FakeResponse({"code": 10000, "data": {"token": token}})
 
 
-def test_login_success_and_md5_password():
+def test_login_success_and_aes_password():
     session = FakeSession([_login_ok()])
-    client = api.OnntrackApi(session, "gebruiker", "geheim")
+    client = api.OnntrackApi(session, "gebruiker", "test1234")
     asyncio.run(client.login())
     sent = session.calls[0]["json"]
-    assert sent["password"] == hashlib.md5(b"geheim").hexdigest()
+    # Testvector uit de browser: y["b"]("test1234") op platform.onntrack.nl
+    assert sent["password"] == "592e665a6499598d102917abbb3a9683"
     assert sent["account"] == "gebruiker"
+
+
+def test_login_prehashed_password_sent_unchanged():
+    hashed = "AB" * 32
+    session = FakeSession([_login_ok()])
+    client = api.OnntrackApi(session, "gebruiker", hashed)
+    asyncio.run(client.login())
+    assert session.calls[0]["json"]["password"] == hashed.lower()
 
 
 def test_login_token_as_plain_string():

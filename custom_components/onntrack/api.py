@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
+import re
 
 import aiohttp
+from cryptography.hazmat.primitives import padding
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from .const import (
     API_LOGIN,
@@ -19,6 +21,20 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 REQUEST_TIMEOUT = 10
+
+# De website versleutelt het wachtwoord met AES-ECB/PKCS7 en deze vaste,
+# openbare sleutel (VUE_APP_AES_KEY in de frontend-code van het platform).
+_AES_KEY = b"p.*d]*gQ3pp5=y5#"
+# Al versleutelde waarde (64 hex, gekopieerd uit de browser) ongewijzigd doorgeven.
+_ENCRYPTED = re.compile(r"[0-9a-fA-F]{64}")
+
+
+def encrypt_password(password: str) -> str:
+    """Versleutel het wachtwoord zoals de Onntrack-website dat doet."""
+    padder = padding.PKCS7(128).padder()
+    data = padder.update(password.encode()) + padder.finalize()
+    encryptor = Cipher(algorithms.AES(_AES_KEY), modes.ECB()).encryptor()
+    return (encryptor.update(data) + encryptor.finalize()).hex()
 
 
 class OnntrackError(Exception):
@@ -38,7 +54,10 @@ class OnntrackApi:
         """Initialiseer de client met een gedeelde aiohttp-sessie."""
         self._session = session
         self._username = username
-        self._password_md5 = hashlib.md5(password.encode()).hexdigest()
+        if _ENCRYPTED.fullmatch(password):
+            self._password_hash = password.lower()
+        else:
+            self._password_hash = encrypt_password(password)
         self._token: str | None = None
 
     async def _post(self, url: str, body: dict, authorized: bool = True) -> dict:
@@ -68,7 +87,7 @@ class OnntrackApi:
             API_LOGIN,
             {
                 "account": self._username,
-                "password": self._password_md5,
+                "password": self._password_hash,
                 "language": "en",
                 "validCode": "",
                 "nodeId": "",
